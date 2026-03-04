@@ -17,6 +17,7 @@
 #define OCR_1SEC 15624
 #define OCR_4SEC 62499
 
+// ----- Variablen -----
 
 volatile bool tick = false;
 float currentTemp;
@@ -33,6 +34,8 @@ bool ac_flag = false;
 bool ac_status_flag = false;
 int current_ac_status = 0;
 
+// ----- init -----
+
 void init_uart() {
     uart_init(UART_BAUD_SELECT(UART_BAUD_RATE, F_CPU));
 }
@@ -47,6 +50,16 @@ void init_ac() {
     PORTD &= ~(1 << AC_PIN);
 }
 
+void init_timer() {
+    TCCR1A = 0;
+    TCCR1B = 0;
+    OCR1A  = OCR_4SEC;
+    TCCR1B |= (1 << WGM12) | (1 << CS12) | (1 << CS10);
+    TIMSK1 |= (1 << OCIE1A);
+}
+
+// ----- PRINT - USART - Functions -----
+
 void send_values_uart(int8_t temp, int8_t hum) {
     char buffer[48];
     sprintf(buffer, "DATE%02d|HU%02d|SN%d", temp, hum, sequenceNumber);
@@ -58,14 +71,10 @@ void send_values_uart(int8_t temp, int8_t hum) {
 
 void send_ac_status() {
     char buffer[20];
-    sprintf(buffer, "AC_STATUS:%d", current_ac_status);
+    sprintf(buffer, "ST|FN:%d", current_ac_status);
     uart_putc(STX);
     uart_puts(buffer);
     uart_putc(ETX);
-}
-
-void send_error() {
-    uart_puts("DHT Error\r\n");
 }
 
 void print_values(const int8_t temp, const int8_t hum) {
@@ -77,7 +86,6 @@ void print_values(const int8_t temp, const int8_t hum) {
 
 void print_ac_status(void) {
     lcd_gotoxy(0, 1);
-
     if (current_ac_status == 1) {
         lcd_puts("AC:1 ");
     } else {
@@ -85,17 +93,17 @@ void print_ac_status(void) {
     }
 }
 
-void init_timer() {
-    TCCR1A = 0;
-    TCCR1B = 0;
-    OCR1A  = OCR_4SEC;
-    TCCR1B |= (1 << WGM12) | (1 << CS12) | (1 << CS10);
-    TIMSK1 |= (1 << OCIE1A);
-}
+// ----- DHT11 -----
 
 void read_dht11() {
     errorStatus = dht_gettemperaturehumidity(&currentTemp, &currentHumidity);
 }
+
+void send_error() {
+    uart_puts("DHT Error\r\n");
+}
+
+// ----- UART Input -----
 
 void check_uart_input() {
     unsigned int c = uart_getc();
@@ -144,6 +152,8 @@ void check_uart_input() {
         ac_status_flag = true;
     }
 }
+
+// ----- MAIN -----
 
 int main() {
     cli();
@@ -194,7 +204,12 @@ int main() {
     }
 }
 
+// ----- Interrupt Service Routines -----
+
 ISR(TIMER1_COMPA_vect) {
     tick = true;
 }
 
+// ----- OUTPUT - Protocol -----
+// <STX>DATExx|HUxx|SNxx<ETX>
+// <STX>DA|FS:x<ETX>
